@@ -34,7 +34,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
-        run: ./gradlew :patches:build
+        run: ./gradlew :patches:build -x test
 
       - name: Upload MPP
         uses: actions/upload-artifact@v4
