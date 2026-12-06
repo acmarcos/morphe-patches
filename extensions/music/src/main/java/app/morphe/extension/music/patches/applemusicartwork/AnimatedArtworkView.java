@@ -8,16 +8,23 @@
 package app.morphe.extension.music.patches.applemusicartwork;
 
 import android.annotation.SuppressLint;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
+import androidx.palette.graphics.Palette;
 
 import java.io.File;
 import java.io.IOException;
@@ -48,14 +55,76 @@ final class AnimatedArtworkView extends TextureView
     private int videoHeight;
 
     /**
+     * Keeps track of the background view so we can remove it later.
+     */
+    @Nullable
+    private static View currentBackgroundView;
+
+    /**
      * Adds a view that plays the artwork file over the player artwork, below the player controls.
      */
     static AnimatedArtworkView addAbove(ImageView thumbnail, File file) {
         AnimatedArtworkView view = new AnimatedArtworkView(thumbnail, file);
+        
         ViewGroup parent = (ViewGroup) thumbnail.getParent();
+        
+        // Limpa o fundo anterior se existir para não acumular camadas
+        removeCurrentBackground(parent);
+
+        // 1. Cria a view de fundo (o gradiente)
+        View gradientBackground = new View(thumbnail.getContext());
+        
+        // Pega o bitmap da capa para extrair a cor
+        if (thumbnail.getDrawable() instanceof BitmapDrawable) {
+            Bitmap bitmap = ((BitmapDrawable) thumbnail.getDrawable()).getBitmap();
+            
+            // Aplica uma cor escura padrão enquanto o Palette processa
+            gradientBackground.setBackgroundColor(Color.DKGRAY);
+            
+            Palette.from(bitmap).generate(palette -> {
+                // Pega a cor vibrante (amarelo) e ignora tons acinzentados
+                int vibrantColor = palette.getVibrantColor(palette.getDominantColor(Color.GRAY));
+                
+                // Ajusta para ficar mais claro e saturado
+                float[] hsl = new float[3];
+                ColorUtils.colorToHSL(vibrantColor, hsl);
+                
+                // Aumenta a saturação (+30%) e o brilho (+40%) para ficar vivo
+                hsl[1] = Math.min(1.0f, hsl[1] * 1.3f); 
+                hsl[2] = Math.min(0.85f, hsl[2] * 1.4f); 
+                int finalColor = ColorUtils.HSLToColor(hsl);
+                
+                // Cria o degradê do amarelo vibrante para preto
+                GradientDrawable gradient = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{finalColor, Color.BLACK}
+                );
+                
+                // Aplica na view
+                gradientBackground.setBackground(gradient);
+            });
+        }
+
+        // 2. Adiciona o fundo no container principal (atrás da capa e dos botões)
+        parent.addView(gradientBackground, parent.indexOfChild(thumbnail), 
+                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        
+        currentBackgroundView = gradientBackground;
+
+        // 3. Adiciona o vídeo da capa por cima do fundo
         parent.addView(view, parent.indexOfChild(thumbnail) + 1,
                 new ViewGroup.LayoutParams(thumbnail.getLayoutParams()));
+                
         return view;
+    }
+
+    private static void removeCurrentBackground(ViewGroup parent) {
+        if (currentBackgroundView != null) {
+            if (currentBackgroundView.getParent() == parent) {
+                parent.removeView(currentBackgroundView);
+            }
+            currentBackgroundView = null;
+        }
     }
 
     private AnimatedArtworkView(ImageView thumbnail, File file) {
@@ -78,6 +147,7 @@ final class AnimatedArtworkView extends TextureView
     void remove() {
         if (getParent() instanceof ViewGroup parent) {
             parent.removeView(this);
+            removeCurrentBackground(parent);
         }
         releasePlayer();
     }
@@ -111,10 +181,6 @@ final class AnimatedArtworkView extends TextureView
         super.onDetachedFromWindow();
     }
 
-    /**
-     * Follows the visibility and the transparency of the player artwork,
-     * which is hidden while the player shows a video.
-     */
     @Override
     public boolean onPreDraw() {
         try {
@@ -210,9 +276,6 @@ final class AnimatedArtworkView extends TextureView
         rendering = false;
     }
 
-    /**
-     * Scales the video to fill the view, like the center crop of the player artwork.
-     */
     private void applyCenterCrop() {
         final int width = getWidth();
         final int height = getHeight();
