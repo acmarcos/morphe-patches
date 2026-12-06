@@ -4,6 +4,7 @@ import com.android.build.api.dsl.ApplicationExtension
 
 dependencies {
     implementation("io.github.fastfilter.fastfilter_java:fastfilter:1.0.5")
+    implementation("androidx.palette:palette-ktx:1.0.0")
     implementation(libs.annotation)
     testImplementation(libs.junit)
     testImplementation(libs.json)
