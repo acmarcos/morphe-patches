@@ -8,8 +8,12 @@
 package app.morphe.extension.music.patches.applemusicartwork;
 
 import android.annotation.SuppressLint;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.view.Surface;
 import android.view.TextureView;
@@ -18,16 +22,14 @@ import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
+import androidx.palette.graphics.Palette;
 
 import java.io.File;
 import java.io.IOException;
 
 import app.morphe.extension.shared.Logger;
 
-/**
- * Plays an artwork video in a loop over the player artwork, while the player artwork is shown
- * and the music plays.
- */
 @SuppressLint("ViewConstructor")
 final class AnimatedArtworkView extends TextureView
         implements TextureView.SurfaceTextureListener, ViewTreeObserver.OnPreDrawListener {
@@ -40,21 +42,17 @@ final class AnimatedArtworkView extends TextureView
     @Nullable
     private Surface surface;
     private boolean prepared;
-    /**
-     * If the video shows its first frame. Until then the view is transparent.
-     */
     private boolean rendering;
     private int videoWidth;
     private int videoHeight;
 
-    /**
-     * Adds a view that plays the artwork file over the player artwork, below the player controls.
-     */
     static AnimatedArtworkView addAbove(ImageView thumbnail, File file) {
         AnimatedArtworkView view = new AnimatedArtworkView(thumbnail, file);
         ViewGroup parent = (ViewGroup) thumbnail.getParent();
+        
+        // Adiciona a view para preencher a tela toda do player
         parent.addView(view, parent.indexOfChild(thumbnail) + 1,
-                new ViewGroup.LayoutParams(thumbnail.getLayoutParams()));
+                new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return view;
     }
 
@@ -66,11 +64,36 @@ final class AnimatedArtworkView extends TextureView
         setAlpha(0);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setSurfaceTextureListener(this);
+        
+        // Pinta o fundo do vídeo com a cor da capa
+        applyBackgroundColor();
     }
 
-    /**
-     * @return If this view plays the file over the thumbnail.
-     */
+    private void applyBackgroundColor() {
+        if (thumbnail.getDrawable() instanceof BitmapDrawable) {
+            Bitmap bitmap = ((BitmapDrawable) thumbnail.getDrawable()).getBitmap();
+            
+            setBackgroundColor(Color.DKGRAY);
+
+            Palette.from(bitmap).generate(palette -> {
+                int vibrantColor = palette.getVibrantColor(palette.getDominantColor(Color.GRAY));
+                
+                float[] hsl = new float[3];
+                ColorUtils.colorToHSL(vibrantColor, hsl);
+                hsl[1] = Math.min(1.0f, hsl[1] * 1.3f); // Saturação +30%
+                hsl[2] = Math.min(0.85f, hsl[2] * 1.4f); // Brilho +40%
+                int finalColor = ColorUtils.HSLToColor(hsl);
+                
+                GradientDrawable gradient = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{finalColor, Color.BLACK}
+                );
+                
+                setBackground(gradient);
+            });
+        }
+    }
+
     boolean shows(@Nullable ImageView thumbnail, @Nullable File file) {
         return this.thumbnail == thumbnail && this.file.equals(file) && getParent() == thumbnail.getParent();
     }
@@ -82,9 +105,6 @@ final class AnimatedArtworkView extends TextureView
         releasePlayer();
     }
 
-    /**
-     * Plays the video while the music plays and the view is shown, and pauses it otherwise.
-     */
     void updatePlayback() {
         MediaPlayer player = this.player;
         if (player == null || !prepared) return;
@@ -111,10 +131,6 @@ final class AnimatedArtworkView extends TextureView
         super.onDetachedFromWindow();
     }
 
-    /**
-     * Follows the visibility and the transparency of the player artwork,
-     * which is hidden while the player shows a video.
-     */
     @Override
     public boolean onPreDraw() {
         try {
@@ -210,9 +226,6 @@ final class AnimatedArtworkView extends TextureView
         rendering = false;
     }
 
-    /**
-     * Scales the video to fill the view, like the center crop of the player artwork.
-     */
     private void applyCenterCrop() {
         final int width = getWidth();
         final int height = getHeight();
